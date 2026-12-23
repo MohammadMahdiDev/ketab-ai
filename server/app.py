@@ -173,7 +173,7 @@ def gen_alt(system, prompt, max_tokens, temp, json_mode, base=None, key=None, mo
             body['thinking'] = {'type': 'disabled'}  # بدون استدلال: سریع‌تر و توکن کمتر
             body['max_tokens'] = max_tokens + 500
         elif 'glm' in model.lower():
-            body['reasoning'] = {'enabled': False}
+            body['reasoning'] = {'effort': 'low'}  # GLM-5.3: استدلال اجباری است؛ enabled=False خطای 400 می‌دهد
     resp = HTTP.post(base + '/chat/completions', json=body, timeout=timeout,
                      headers={'Authorization': 'Bearer ' + key, 'User-Agent': 'curl/8.5.0'})
     resp.raise_for_status()
