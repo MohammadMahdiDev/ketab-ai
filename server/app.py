@@ -19,7 +19,7 @@ PRI_TIMEOUT = float(os.environ.get('PRIMARY_TIMEOUT', '30'))  # مدل رایگ�
 # OpenRouter GLM رایگان: مدل اول زنجیرهٔ پاسخ (تصمیم مالک، ۲۳ دسامبر)؛ کلید فقط در .env سرور
 OR_BASE = os.environ.get('OPENROUTER_BASE_URL', 'https://openrouter.ai/api/v1').rstrip('/')
 OR_KEY = os.environ.get('OPENROUTER_API_KEY', '')
-OR_MODEL = os.environ.get('OPENROUTER_MODEL', 'z-ai/glm-5.3:free')
+OR_MODEL = os.environ.get('OPENROUTER_MODEL', '~deepseek/deepseek-flash-latest')
 OR_TIMEOUT = float(os.environ.get('OPENROUTER_TIMEOUT', '25'))
 USER_DAILY = int(os.environ.get('USER_DAILY_LIMIT', '0'))  # 0 = بدون محدودیت
 GLOBAL_DAILY = int(os.environ.get('GLOBAL_DAILY_LIMIT', '0'))  # 0 = بدون محدودیت
