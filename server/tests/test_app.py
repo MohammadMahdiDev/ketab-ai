@@ -156,13 +156,13 @@ def test_provider_order_glm_first_gemini_second(monkeypatch):
     tried = []
     def fake_alt(system, prompt, max_tokens, temp, json_mode, base=None, key=None, model=None, timeout=90):
         tried.append(model or app.ALT_MODEL)
-        if model == '~deepseek/deepseek-flash-latest': return 'از جی‌ال‌ام'
+        if model == 'z-ai/glm-5.3:free': return 'از جی‌ال‌ام'
         if model == 'deepseek-b:free': return 'از دیپ‌سیک دوم'
         raise ValueError('down')
     monkeypatch.setattr(app, 'gen_alt', fake_alt)
     monkeypatch.setattr(app, 'gen_gemini', lambda *a, **k: 'از جمینای')
     # GLM اول است و جواب می‌دهد؛ Gemini صدا زده نمی‌شود
-    assert app.gen('s', 'p') == 'از جی‌ال‌ام' and app.LAST['provider'] == '~deepseek/deepseek-flash-latest' and tried == ['~deepseek/deepseek-flash-latest']
+    assert app.gen('s', 'p') == 'از جی‌ال‌ام' and app.LAST['provider'] == 'z-ai/glm-5.3:free' and tried == ['z-ai/glm-5.3:free']
     # گسترش پرسش (JSON) GLM را رد می‌کند و Gemini اول است
     assert app._chain(json_mode=True)[0][0] == 'gemini'
     # GLM خراب شود → Gemini دوم جواب می‌دهد
@@ -174,7 +174,7 @@ def test_provider_order_glm_first_gemini_second(monkeypatch):
     assert app.gen('s', 'p') == 'از جمینای' and app.LAST['provider'] == app.MODEL
     monkeypatch.setattr(app, 'gen_gemini', lambda *a, **k: (_ for _ in ()).throw(ValueError('down')))
     assert app.gen('s', 'p') == 'از دیپ‌سیک دوم'
-    assert tried[-3:] == ['~deepseek/deepseek-flash-latest', 'deepseek-a:free', 'deepseek-b:free'] and app.LAST['provider'] == 'deepseek-b:free'
+    assert tried[-3:] == ['z-ai/glm-5.3:free', 'deepseek-a:free', 'deepseek-b:free'] and app.LAST['provider'] == 'deepseek-b:free'
     for k in ('PRIMARY_BASE_URL', 'PRIMARY_API_KEY', 'PRIMARY_MODELS', 'ALT_BASE_URL', 'ALT_API_KEY', 'ALT_MODEL', 'OPENROUTER_API_KEY'):
         monkeypatch.delenv(k)
 
