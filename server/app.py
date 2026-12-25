@@ -16,11 +16,6 @@ PRI_BASE = os.environ.get('PRIMARY_BASE_URL', '').rstrip('/')
 PRI_KEY = os.environ.get('PRIMARY_API_KEY', '')
 PRI_MODEL = os.environ.get('PRIMARY_MODEL', '')
 PRI_TIMEOUT = float(os.environ.get('PRIMARY_TIMEOUT', '30'))  # مدل رایگان گاهی صف دارد؛ زود سراغ پشتیبان برو
-# OpenRouter GLM رایگان: مدل اول زنجیرهٔ پاسخ (تصمیم مالک، ۲۳ دسامبر)؛ کلید فقط در .env سرور
-OR_BASE = os.environ.get('OPENROUTER_BASE_URL', 'https://openrouter.ai/api/v1').rstrip('/')
-OR_KEY = os.environ.get('OPENROUTER_API_KEY', '')
-OR_MODEL = os.environ.get('OPENROUTER_MODEL', 'z-ai/glm-5.3:free')
-OR_TIMEOUT = float(os.environ.get('OPENROUTER_TIMEOUT', '25'))
 USER_DAILY = int(os.environ.get('USER_DAILY_LIMIT', '0'))  # 0 = بدون محدودیت
 GLOBAL_DAILY = int(os.environ.get('GLOBAL_DAILY_LIMIT', '0'))  # 0 = بدون محدودیت
 
@@ -172,8 +167,6 @@ def gen_alt(system, prompt, max_tokens, temp, json_mode, base=None, key=None, mo
         if 'deepseek' in model.lower():
             body['thinking'] = {'type': 'disabled'}  # بدون استدلال: سریع‌تر و توکن کمتر
             body['max_tokens'] = max_tokens + 500
-        elif 'glm' in model.lower():
-            body['reasoning'] = {'effort': 'low'}  # GLM-5.3: استدلال اجباری است؛ enabled=False خطای 400 می‌دهد
     resp = HTTP.post(base + '/chat/completions', json=body, timeout=timeout,
                      headers={'Authorization': 'Bearer ' + key, 'User-Agent': 'curl/8.5.0'})
     resp.raise_for_status()
@@ -203,12 +196,10 @@ def _skippable(e):
     return isinstance(e, httpx.TimeoutException) or 'timeout' in err or '429' in err or '503' in err
 
 def _chain(json_mode=False):
-    # ترتیب (تصمیم مالک، ۲۳ دسامبر): OpenRouter GLM رایگان ← Gemini مستقیم ← Sandbase (DeepSeek) ← ALT.
+    # ترتیب (تصمیم مالک، ۲۵ دسامبر): Gemini مستقیم ← Sandbase (DeepSeek رایگان) ← ALT.
     # وقتی سهمیهٔ رایگان تمام شود (429) آن مدل ۳۰ دقیقه کنار گذاشته می‌شود و بعدی جواب می‌دهد.
-    # گسترش پرسش (JSON) روی Gemini می‌ماند: هم JSON مطمئن‌تر است، هم سهمیهٔ ۵۰/روز GLM فقط برای پاسخ خرج می‌شود.
     stages = []
     pri = [m.strip() for m in os.environ.get('PRIMARY_MODELS', '').split(',') if m.strip()] or ['deepseek/deepseek-v4.1-flash-1214:free', 'deepseek/deepseek-v4.1-flash:free']
-    if OR_KEY and not json_mode: stages.append(('or', OR_MODEL, OR_TIMEOUT))
     if KEY: stages.append(('gemini', MODEL, 30))
     if PRI_KEY and PRI_BASE:
         stages += [('pri', m, 15) for m in pri if not (json_mode and 'deepseek' in m.lower())]
@@ -217,7 +208,11 @@ def _chain(json_mode=False):
 
 def gen(system, prompt, max_tokens=900, temp=0.2, json_mode=False):
     skips = LAST.setdefault('skip', {})
-    for kind, model, timeout in _chain(json_mode):
+    stages = _chain(json_mode)
+    # اگر همهٔ مدل‌ها در استراحت خطای قبلی‌اند، به‌جای خطای لحظه‌ای استراحت‌ها پاک و یک بار تلاش می‌شود
+    if stages and all(time.time() < skips.get(f'{kind}:{model}', 0) for kind, model, _ in stages):
+        skips.clear()
+    for kind, model, timeout in stages:
         key = f'{kind}:{model}'
         if time.time() < skips.get(key, 0): continue
         try:
@@ -225,8 +220,6 @@ def gen(system, prompt, max_tokens=900, temp=0.2, json_mode=False):
                 t = gen_gemini(system, prompt, max_tokens, temp, json_mode, timeout)
             elif kind == 'alt':
                 t = gen_alt(system, prompt, max_tokens, temp, json_mode, timeout=timeout)
-            elif kind == 'or':
-                t = gen_alt(system, prompt, max_tokens, temp, json_mode, OR_BASE, OR_KEY, model, timeout)
             else:
                 t = gen_alt(system, prompt, max_tokens, temp, json_mode, PRI_BASE, PRI_KEY, model, timeout)
             LAST['provider'] = model; return t
@@ -235,7 +228,7 @@ def gen(system, prompt, max_tokens=900, temp=0.2, json_mode=False):
             if '404' in LAST['err']: skips[key] = time.time() + 3600
             elif '429' in LAST['err']: skips[key] = time.time() + 1800
             elif _skippable(e): skips[key] = time.time() + 600
-    if not (KEY or ALT_KEY or PRI_KEY or OR_KEY): raise HTTPException(503, 'کلید هوش مصنوعی روی سرور تنظیم نشده.')
+    if not (KEY or ALT_KEY or PRI_KEY): raise HTTPException(503, 'کلید هوش مصنوعی روی سرور تنظیم نشده.')
     raise HTTPException(502, 'هوش مصنوعی فعلاً در دسترس نیست؛ نتایج جستجو را ببینید.')
 
 FA_DIG = str.maketrans('۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩', '01234567890123456789')

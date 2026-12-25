@@ -19,7 +19,6 @@ def m(monkeypatch):
     monkeypatch.setenv('KETAB_DB', os.path.join(tempfile.mkdtemp(), 'state.db'))
     monkeypatch.setenv('KETAB_BOOKS', tempfile.mkdtemp())
     monkeypatch.delenv('GEMINI_API_KEY', raising=False)
-    monkeypatch.delenv('OPENROUTER_API_KEY', raising=False)
     import app
     app = importlib.reload(app)
     app.build_index(BOOKS)
@@ -144,39 +143,40 @@ def test_ask_sources_and_context(client, m):
     assert 'کتاب زکات' in m._calls[-1]
 
 
-def test_provider_order_glm_first_gemini_second(monkeypatch):
+def test_provider_order_gemini_first_deepseek_second(monkeypatch):
     monkeypatch.setenv('KETAB_DB', os.path.join(tempfile.mkdtemp(), 'state.db'))
     monkeypatch.setenv('KETAB_BOOKS', tempfile.mkdtemp())
     for k, v in {'PRIMARY_BASE_URL': 'https://p/v1', 'PRIMARY_API_KEY': 'k1', 'PRIMARY_MODELS': 'deepseek-a:free,deepseek-b:free',
-                 'ALT_BASE_URL': 'https://a/v1', 'ALT_API_KEY': 'k2', 'ALT_MODEL': 'alt-model', 'GEMINI_API_KEY': 'k3',
-                 'OPENROUTER_API_KEY': 'k4'}.items():
+                 'ALT_BASE_URL': 'https://a/v1', 'ALT_API_KEY': 'k2', 'ALT_MODEL': 'alt-model', 'GEMINI_API_KEY': 'k3'}.items():
         monkeypatch.setenv(k, v)
     import app
     app = importlib.reload(app)
     tried = []
     def fake_alt(system, prompt, max_tokens, temp, json_mode, base=None, key=None, model=None, timeout=90):
         tried.append(model or app.ALT_MODEL)
-        if model == 'z-ai/glm-5.3:free': return 'از جی‌ال‌ام'
         if model == 'deepseek-b:free': return 'از دیپ‌سیک دوم'
+        if model is None: return 'از پشتیبان آخر'
         raise ValueError('down')
     monkeypatch.setattr(app, 'gen_alt', fake_alt)
     monkeypatch.setattr(app, 'gen_gemini', lambda *a, **k: 'از جمینای')
-    # GLM اول است و جواب می‌دهد؛ Gemini صدا زده نمی‌شود
-    assert app.gen('s', 'p') == 'از جی‌ال‌ام' and app.LAST['provider'] == 'z-ai/glm-5.3:free' and tried == ['z-ai/glm-5.3:free']
-    # گسترش پرسش (JSON) GLM را رد می‌کند و Gemini اول است
-    assert app._chain(json_mode=True)[0][0] == 'gemini'
-    # GLM خراب شود → Gemini دوم جواب می‌دهد
-    def glm_down(system, prompt, max_tokens, temp, json_mode, base=None, key=None, model=None, timeout=90):
-        tried.append(model or app.ALT_MODEL)
-        if model == 'deepseek-b:free': return 'از دیپ‌سیک دوم'
-        raise ValueError('down')
-    monkeypatch.setattr(app, 'gen_alt', glm_down)
-    assert app.gen('s', 'p') == 'از جمینای' and app.LAST['provider'] == app.MODEL
+    assert app.gen('s', 'p') == 'از جمینای' and app.LAST['provider'] == app.MODEL and tried == []
+    assert app._chain()[0] == ('gemini', app.MODEL, 30)
     monkeypatch.setattr(app, 'gen_gemini', lambda *a, **k: (_ for _ in ()).throw(ValueError('down')))
     assert app.gen('s', 'p') == 'از دیپ‌سیک دوم'
-    assert tried[-3:] == ['z-ai/glm-5.3:free', 'deepseek-a:free', 'deepseek-b:free'] and app.LAST['provider'] == 'deepseek-b:free'
-    for k in ('PRIMARY_BASE_URL', 'PRIMARY_API_KEY', 'PRIMARY_MODELS', 'ALT_BASE_URL', 'ALT_API_KEY', 'ALT_MODEL', 'OPENROUTER_API_KEY'):
+    assert tried == ['deepseek-a:free', 'deepseek-b:free'] and app.LAST['provider'] == 'deepseek-b:free'
+    for k in ('PRIMARY_BASE_URL', 'PRIMARY_API_KEY', 'PRIMARY_MODELS', 'ALT_BASE_URL', 'ALT_API_KEY', 'ALT_MODEL'):
         monkeypatch.delenv(k)
+
+
+def test_all_skipped_clears_cooldown_and_retries(monkeypatch):
+    monkeypatch.setenv('KETAB_DB', os.path.join(tempfile.mkdtemp(), 'state.db'))
+    monkeypatch.setenv('KETAB_BOOKS', tempfile.mkdtemp())
+    monkeypatch.setenv('GEMINI_API_KEY', 'k3')
+    import app, time
+    app = importlib.reload(app)
+    app.LAST['skip'] = {'gemini:' + app.MODEL: time.time() + 600}
+    monkeypatch.setattr(app, 'gen_gemini', lambda *a, **k: 'از جمینای')
+    assert app.gen('s', 'p') == 'از جمینای'
 
 
 def test_free_model_429_skips_to_next(monkeypatch):
